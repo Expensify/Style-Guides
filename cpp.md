@@ -28,7 +28,7 @@ Thus, a doc block for a method *must* look like this:
  * @param name The name of the reportNameValuePair
  * @return the rNVP's value
  */
-static string getValue(SQLite& db, uint64_t reportID, const string& name);
+static string getValue(SQLite& db, uint64_t reportID, string_view name);
 
 // Bad
 /**
@@ -39,7 +39,7 @@ static string getValue(SQLite& db, uint64_t reportID, const string& name);
  * @param name     The name of the reportNameValuePair
  * @return the rNVP's value
  */
-static string getValue(SQLite& db, uint64_t reportID, const string& name);
+static string getValue(SQLite& db, uint64_t reportID, string_view name);
 
 // Good
 static bool isDeleted(SQLite& db, const int64_t receiptID);
@@ -74,12 +74,18 @@ When using these on variables, they must stick to the variable name.
 
 ## When to Use References
 
-In general, use references to complex datatypes (including strings!) everywhere that you can. This avoids expensive
-memory allocations and copy operations. This is widely done already for strings passed to methods, with `const string&`
-being a very commonly used data type. In fact `const` parameters should almost always be passed as references, unless
-they may be deleted or changed by another thread while the function they've been passed to is running.
+Pass large objects by `const` reference when a function only reads them. This avoids a copy. Make sure another
+thread can't change or destroy the object during the call.
 
-This extends beyond method parameters, though. Another common practice is to do something like:
+For new string parameters, prefer `string_view` by value when the function only reads the text during the call.
+For example, `bool isSupportedLocale(string_view locale)` lets callers pass a literal or a slice of a string
+without constructing a temporary `string`.
+
+A `string_view` borrows its characters, and `data()` may not be null-terminated. Store an owning `string` if you
+need the text after the call. Keep `const string&` when a callee needs a `string` or a null-terminated buffer,
+or when the signature must match an existing interface.
+
+You can also use a reference to give an existing value a local name:
 
 ```
 SQResult result;
@@ -167,14 +173,13 @@ object in this manner. The compiler will handle the optimization for you.
 when passing an object by pointer or reference that shouldn't be modified, rather than by copy. Example:
 
 ```cpp
-string foo(const string& dontChangeThis)
+bool hasReports(const vector<int64_t>& reportIDs)
 {
-    return dontChangeThis + "bar";
+    return !reportIDs.empty();
 }
 ```
 
-In this case, the const reference in the parameter to `foo()` assures the caller that this function won't modify the
-object being passed in.
+The `const` reference lets `hasReports()` check the list of report IDs without copying or modifying it.
 
 Generally it is advised that you prefer to use `const` when creating variables unless you need to modify them, see [https://isocpp.org/wiki/faq/const-correctness](https://isocpp.org/wiki/faq/const-correctness) for more info.
 
@@ -184,15 +189,15 @@ When deciding whether to give a method a default param or to instead implement f
 Ex:
 **Bad** Function Overloading
 ```cpp
-const string myMethod(const string& myParam);
+const string myMethod(string_view myParam);
 
-const string myMethod(const string& myParam, const string& anotherParam);
+const string myMethod(string_view myParam, string_view anotherParam);
 ```
 
 Instead in the above case we should prefer a default param like so:
 
 ```cpp
-const string myMethod(const string& myParam, const string& anotherParam = "");
+const string myMethod(string_view myParam, string_view anotherParam = "");
 ```
 
 **Good** Function Overloading
@@ -201,9 +206,9 @@ string quotedString(int i)
 {
     return "\"" + to_string(i) + "\"";
 }
-string quotedString(string s)
+string quotedString(string_view text)
 {
-    return "\"" + s "\"";
+    return format("\"{}\"", text);
 }
 ```
 
@@ -273,7 +278,7 @@ ASSERT_FALSE(myOptional.has_value());
 Just like in E/App, we should prefer early returns when it's feasible to do so:
 
 ```cpp
-void myGoodFunction(const string& name)
+void myGoodFunction(string_view name)
 {
     // Good, early return
     if (name.empty()) {
@@ -282,10 +287,10 @@ void myGoodFunction(const string& name)
     doSomething(name);
 }
 
-void myBadFunction(const string& name)
+void myBadFunction(string_view name)
 {
     // Bad, nested functionality
-    if (!myStr.empty()) {
+    if (!name.empty()) {
         doSomething(name);
     }
 }
