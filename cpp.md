@@ -74,12 +74,18 @@ When using these on variables, they must stick to the variable name.
 
 ## When to Use References
 
-In general, use references to complex datatypes (including strings!) everywhere that you can. This avoids expensive
-memory allocations and copy operations. This is widely done already for strings passed to methods, with `const string&`
-being a very commonly used data type. In fact `const` parameters should almost always be passed as references, unless
-they may be deleted or changed by another thread while the function they've been passed to is running.
+Pass large objects by `const` reference when a function only reads them. This avoids a copy. Make sure another
+thread can't change or destroy the object during the call.
 
-This extends beyond method parameters, though. Another common practice is to do something like:
+For new string parameters, prefer `string_view` by value when the function only reads the text during the call.
+For example, `bool isSupportedLocale(string_view locale)` lets callers pass a literal or a slice of a string
+without constructing a temporary `string`.
+
+A `string_view` borrows its characters, and `data()` may not be null-terminated. Store an owning `string` if you
+need the text after the call. Keep `const string&` when a callee needs a `string` or a null-terminated buffer,
+or when the signature must match an existing interface.
+
+You can also use a reference to give an existing value a local name:
 
 ```
 SQResult result;
